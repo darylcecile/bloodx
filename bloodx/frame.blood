@@ -1,0 +1,52 @@
+/// Reading and driving a rendered `Frame` without a browser, for tests. `fire` does what the
+/// browser runtime does when an event reaches a bound element.
+namespace bloodx
+
+/// Every element whose class list contains `class`, in document order.
+pub fn Frame.all(f: bloodx.Frame, class: str) -> Vec<u64> {
+    [i for i in 0..f.nodes.len() if bloodx.has_class(f.nodes[i], class)]
+}
+
+/// The elements inside `ancestor` whose class list contains `class`, in document order.
+pub fn Frame.under(f: bloodx.Frame, ancestor: u64, class: str) -> Vec<u64> {
+    [i for i in f.all(class) if bloodx.is_inside(f, i, ancestor)]
+}
+
+/// The value of attribute `name` on `node`, or `.None` when it is absent.
+pub fn Frame.attr(f: bloodx.Frame, node: u64, name: str) -> Option<str> {
+    for a in f.nodes[node].attrs {
+        if a.name == name { return .Some(a.value.clone()) }
+    }
+    .None
+}
+
+/// The text inside `node`, joined in document order.
+pub fn Frame.text(f: bloodx.Frame, node: u64) -> str {
+    std.text.join([f.nodes[i].text.clone() for i in 0..f.nodes.len() if bloodx.is_inside(f, i, node)], "")
+}
+
+/// Renders the next frame after `event` fires on `node`, as the browser runtime would.
+pub fn fire<C: bloodx.Component<S, M>, S: std.Json, M: std.Json>(root: C, f: bloodx.Frame, node: u64, event: str) -> bloodx.Frame fails { std.NotFound, bloodx.Error } {
+    for b in f.nodes[node].on {
+        if b.event == event {
+            return bloodx.render(root, bloodx.Request { state: f.state.clone(), event: .Some(b.handler.clone()) })?
+        }
+    }
+    fail std.NotFound {}
+}
+
+priv fn has_class(n: bloodx.Node, class: str) -> bool {
+    for a in n.attrs {
+        if a.name == "class" { return std.text.split_whitespace(a.value).contains(class) }
+    }
+    false
+}
+
+priv fn is_inside(f: bloodx.Frame, node: u64, ancestor: u64) -> bool {
+    let at = f.nodes[node].parent
+    while at >= 0 {
+        if at.to_u64() == ancestor { return true }
+        at = f.nodes[at.to_u64()].parent
+    }
+    false
+}

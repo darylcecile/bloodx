@@ -1,0 +1,138 @@
+/// The drum machine: transport, tempo and the ordered list of tracks. Audio reads the rendered
+/// DOM, so the order of tracks never changes what plays.
+namespace sequencer
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Voice {
+    Kick,
+    Snare,
+    Hat,
+    Clap,
+}
+
+pub const VOICES: [sequencer.Voice; 4] = [.Kick, .Snare, .Hat, .Clap]
+pub const MIN_BPM: u64 = 60
+pub const MAX_BPM: u64 = 200
+pub const BPM_STEP: u64 = 5
+
+/// The `data-voice` value the audio engine plays.
+pub fn Voice.id(voice: sequencer.Voice) -> str {
+    match voice { .Kick => "kick", .Snare => "snare", .Hat => "hat", .Clap => "clap" }
+}
+
+pub fn Voice.name(voice: sequencer.Voice) -> str {
+    match voice { .Kick => "Kick", .Snare => "Snare", .Hat => "Hat", .Clap => "Clap" }
+}
+
+/// The pattern a new track starts with: `x` plays, `.` rests.
+pub fn Voice.beat(voice: sequencer.Voice) -> str {
+    match voice {
+        .Kick => "x...x...x...x...",
+        .Snare => "....x.......x...",
+        .Hat => "..x...x...x...x.",
+        .Clap => "....x.......x..x",
+    }
+}
+
+@derive(Copy)
+pub struct Machine {}
+
+@derive(Eq, Show, std.Json)
+pub struct MachineState {
+    pub playing: bool
+    pub bpm: u64
+    pub voices: Vec<sequencer.Voice>
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum MachineMsg {
+    Play,
+    Slower,
+    Faster,
+    Add,
+    Move { voice: sequencer.Voice, to: u64 },
+}
+
+impl bloodx.Component<sequencer.MachineState, sequencer.MachineMsg> for sequencer.Machine {
+    fn init(p: Self) -> sequencer.MachineState {
+        sequencer.MachineState { playing: false, bpm: 120, voices: [.Kick, .Snare, .Hat] }
+    }
+
+    fn update(p: Self, mut s: sequencer.MachineState, msg: sequencer.MachineMsg) {
+        match msg {
+            .Play => s.playing = !s.playing,
+            .Slower => if s.bpm > sequencer.MIN_BPM { s.bpm = s.bpm - sequencer.BPM_STEP },
+            .Faster => if s.bpm < sequencer.MAX_BPM { s.bpm = s.bpm + sequencer.BPM_STEP },
+            .Add => if sequencer.next_voice(s.voices) is .Some(voice) { s.voices.push(voice) },
+            .Move { voice, to } => {
+                if (try s.voices.index_of(voice)).ok() is .Some(from) && to < s.voices.len() { s.voices.swap(from, to) }
+            }
+        }
+    }
+
+    fn view(p: Self, s: sequencer.MachineState, mut v: bloodx.View<sequencer.MachineMsg>) {
+        v.el("div", "machine") { v =>
+            v.el("header", "mast") { v =>
+                v.el("h1", "brand") { v => v.text("BloodX") }
+                v.el("canvas", "scope") { v => v.attr("aria-hidden", "true") }
+                sequencer.tempo_button(mut v, "slower", "Slower", "−", s.bpm > sequencer.MIN_BPM, .Slower)
+                v.el("output", "bpm") { v =>
+                    v.attr("aria-label", "Tempo in beats per minute")
+                    v.text("${s.bpm}")
+                }
+                sequencer.tempo_button(mut v, "faster", "Faster", "+", s.bpm < sequencer.MAX_BPM, .Faster)
+                v.el("button", "play") { v =>
+                    v.attr("data-playing", "${s.playing}")
+                    v.on("click", sequencer.MachineMsg.Play)
+                    v.text(if s.playing { "Stop" } else { "Play" })
+                }
+            }
+            v.el("div", "steps") { v =>
+                v.attr("aria-hidden", "true")
+                for step in 1..17 { v.el("span", "step") { v => v.text("${step}") } }
+            }
+            v.el("div", "tracks") { v =>
+                let count = s.voices.len()
+                for i in 0..count {
+                    let voice = s.voices[i]
+                    let up: Option<bloodx.Handler> = if i > 0 { .Some(v.handler(sequencer.MachineMsg.Move { voice, to: i - 1 })) } else { .None }
+                    let down: Option<bloodx.Handler> = if i + 1 < count { .Some(v.handler(sequencer.MachineMsg.Move { voice, to: i + 1 })) } else { .None }
+                    v.mount(voice.id(), sequencer.Track { voice, up, down })
+                }
+            }
+            v.el("button", "add") { v =>
+                match sequencer.next_voice(s.voices) {
+                    .Some(voice) => {
+                        v.on("click", sequencer.MachineMsg.Add)
+                        v.text("Add ${voice.name()}")
+                    }
+                    .None => {
+                        v.flag("disabled", true)
+                        v.text("Add track")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The first voice without a track, or `.None` when every voice has one.
+pub fn next_voice(voices: Vec<sequencer.Voice>) -> Option<sequencer.Voice> {
+    for voice in sequencer.VOICES {
+        if !voices.contains(voice) { return .Some(voice) }
+    }
+    .None
+}
+
+priv fn tempo_button(mut v: bloodx.View<sequencer.MachineMsg>, class: str, label: str, glyph: str, enabled: bool, msg: sequencer.MachineMsg) {
+    v.el("button", class) { v =>
+        v.attr("aria-label", label)
+        v.flag("disabled", !enabled)
+        v.on("click", msg)
+        v.text(glyph)
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    bloodx.serve(sequencer.Machine {})
+}

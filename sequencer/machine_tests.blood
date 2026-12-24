@@ -1,0 +1,95 @@
+namespace sequencer
+
+priv fn start() -> bloodx.Frame fails { bloodx.Error } {
+    bloodx.render(sequencer.Machine {}, bloodx.Request {})?
+}
+
+/// The `.track` row playing `voice`.
+priv fn row(f: bloodx.Frame, voice: str) -> u64 fails { std.NotFound } {
+    for i in f.all("track") {
+        if f.attr(i, "data-voice") == .Some(voice.clone()) { return i }
+    }
+    fail std.NotFound {}
+}
+
+/// The voices of the track rows, top to bottom.
+priv fn order(f: bloodx.Frame) -> str {
+    std.text.join([f.attr(i, "data-voice") ?? "?" for i in f.all("track")], " ")
+}
+
+/// A track's pads as `x` (on) and `.` (off).
+priv fn pattern(f: bloodx.Frame, voice: str) -> str fails { std.NotFound } {
+    let pads = f.under(sequencer.row(f, voice)?, "pad")
+    std.text.join([if f.attr(i, "aria-pressed") == .Some("true") { "x" } else { "." } for i in pads], "")
+}
+
+/// Clicks the `nth` element with `class` in the track playing `voice`.
+priv fn click(f: bloodx.Frame, voice: str, class: str, nth: u64) -> bloodx.Frame fails { std.NotFound, bloodx.Error } {
+    bloodx.fire(sequencer.Machine {}, f, f.under(sequencer.row(f, voice)?, class)[nth], "click")?
+}
+
+/// Clicks the first element with `class` anywhere in the machine.
+priv fn press(f: bloodx.Frame, class: str) -> bloodx.Frame fails { std.NotFound, bloodx.Error } {
+    bloodx.fire(sequencer.Machine {}, f, f.all(class)[0], "click")?
+}
+
+test "the machine starts with kick, snare and hat on sixteen steps" {
+    let f = sequencer.start()?
+    assert sequencer.order(f) == "kick snare hat"
+    assert f.under(f.all("steps")[0], "step").len() == 16
+    assert sequencer.pattern(f, "kick")? == "x...x...x...x..."
+    assert sequencer.pattern(f, "snare")? == "....x.......x..."
+    assert sequencer.pattern(f, "hat")? == "..x...x...x...x."
+    assert f.text(f.all("bpm")[0]) == "120"
+}
+
+test "each track toggles its own pads and mute" {
+    let f = sequencer.click(sequencer.start()?, "snare", "pad", 0)?
+    let f = sequencer.click(f, "hat", "mute", 0)?
+    assert sequencer.pattern(f, "snare")? == "x...x.......x..."
+    assert sequencer.pattern(f, "kick")? == "x...x...x...x..."
+    assert f.attr(sequencer.row(f, "hat")?, "data-muted") == .Some("true")
+    assert f.attr(sequencer.row(f, "snare")?, "data-muted") == .Some("false")
+}
+
+test "moving a track keeps its key, pattern and mute" {
+    let f = sequencer.click(sequencer.start()?, "kick", "pad", 1)?
+    let f = sequencer.click(f, "kick", "mute", 0)?
+    let f = sequencer.click(f, "kick", "down", 0)?
+    assert sequencer.order(f) == "snare kick hat"
+    assert f.nodes[sequencer.row(f, "kick")?].key == "kick"
+    assert sequencer.pattern(f, "kick")? == "xx..x...x...x..."
+    assert f.attr(sequencer.row(f, "kick")?, "data-muted") == .Some("true")
+}
+
+test "after a move, events reach the moved track and the ends are disabled" {
+    let f = sequencer.click(sequencer.start()?, "hat", "up", 0)?
+    let f = sequencer.click(f, "hat", "up", 0)?
+    assert sequencer.order(f) == "hat kick snare"
+    let f = sequencer.click(f, "hat", "pad", 0)?
+    assert sequencer.pattern(f, "hat")? == "x.x...x...x...x."
+    assert sequencer.pattern(f, "kick")? == "x...x...x...x..."
+    assert f.attr(f.under(sequencer.row(f, "hat")?, "up")[0], "disabled") == .Some("")
+    assert f.attr(f.under(sequencer.row(f, "snare")?, "down")[0], "disabled") == .Some("")
+}
+
+test "add appends a clap track, then disables itself at four tracks" {
+    let f = sequencer.press(sequencer.start()?, "add")?
+    assert sequencer.order(f) == "kick snare hat clap"
+    assert sequencer.pattern(f, "clap")? == "....x.......x..x"
+    assert f.attr(f.all("add")[0], "disabled") == .Some("")
+}
+
+test "transport toggles between play and stop and steps the tempo" {
+    let f = sequencer.start()?
+    assert f.text(f.all("play")[0]) == "Play"
+    assert f.attr(f.all("play")[0], "data-playing") == .Some("false")
+    let f = sequencer.press(f, "play")?
+    assert f.text(f.all("play")[0]) == "Stop"
+    assert f.attr(f.all("play")[0], "data-playing") == .Some("true")
+    let f = sequencer.press(f, "play")?
+    assert f.text(f.all("play")[0]) == "Play"
+    assert f.attr(f.all("play")[0], "data-playing") == .Some("false")
+    let f = sequencer.press(f, "faster")?
+    assert f.text(f.all("bpm")[0]) == "125"
+}

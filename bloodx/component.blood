@@ -1,0 +1,77 @@
+/// Components and rendering. A component is a props value whose type implements
+/// `Component<S, M>`: `S` is its local state and `M` its message type. Mounting it under a key
+/// gives it a path such as `/kick`; its state and events follow that path, not its
+/// position, so siblings can be reordered freely.
+namespace bloodx
+
+pub trait Component<S, M> {
+    /// The state a newly mounted instance starts with.
+    fn init(p: Self) -> S
+    /// Applies one of this instance's own messages to its state.
+    fn update(p: Self, mut s: S, msg: M)
+    /// Declares this instance's elements, reading its props and current state.
+    fn view(p: Self, s: S, mut v: bloodx.View<M>)
+}
+
+/// What the browser sends: the opaque state from the previous frame, and the handler of the
+/// event that fired, if any.
+@derive(Show, std.Json)
+pub struct Request {
+    pub state: Map<str, str> = Map.new()
+    pub event: Option<bloodx.Handler> = .None
+}
+
+/// What the browser receives: the nodes to show and the state to send back with the next event.
+@derive(Show, std.Json)
+pub struct Frame {
+    pub nodes: Vec<bloodx.Node>
+    pub state: Map<str, str>
+}
+
+/// Why `render` refused a request. `path` names the instance as the frame's `state` does, with
+/// `""` for the root.
+@derive(Eq)
+pub enum Error {
+    /// The saved state at `path` does not decode as that component's state.
+    BadState { path: str }
+    /// The event for `path` does not decode as that component's message.
+    BadEvent { path: str }
+    /// A parent mounted two children with the same key.
+    DuplicateKey { path: str }
+}
+
+impl std.Show for bloodx.Error {
+    fn show(e: Self, mut s: str) {
+        match e {
+            .BadState { path } => s.push("the saved state for \"$path\" does not decode as that component's state"),
+            .BadEvent { path } => s.push("the event for \"$path\" does not decode as that component's message"),
+            .DuplicateKey { path } => s.push("two children are mounted at \"$path\"; sibling keys must be unique"),
+        }
+    }
+}
+
+/// Reads a JSON `Request` from standard input and writes the rendered `Frame` as JSON. On a bad
+/// request it writes nothing, prints why on standard error and returns nonzero.
+pub fn serve<C: bloodx.Component<S, M>, S: std.Json, M: std.Json>(root: C) -> u8 needs { std.sys.Stdio } {
+    try {
+        let bytes = std.sys.Stdio.read_all_bytes(16777216)?
+        let request = std.json.decode_bytes<bloodx.Request>(bytes)?
+        let frame = bloodx.render<C, S, M>(root, request) catch {
+            e => {
+                std.sys.Stdio.eprintln("bloodx: $e")
+                return 1
+            }
+        }
+        std.sys.Stdio.write_out(std.json.encode(frame))?
+        0
+    } catch {
+        std.json.Bad { .. } => {
+            std.sys.Stdio.eprintln("bloodx: the request is not valid JSON")
+            2
+        }
+        e => {
+            std.sys.Stdio.eprintln("bloodx: $e")
+            1
+        }
+    }
+}

@@ -1,0 +1,76 @@
+/// One drum track: a mute button, sixteen pads and move buttons. Its pattern and mute state are
+/// local to the instance, so they follow the track when the machine reorders it.
+namespace sequencer
+
+/// `up` and `down` are the machine's move handlers; `.None` means the track is already at that end.
+pub struct Track {
+    pub voice: sequencer.Voice
+    pub up: Option<bloodx.Handler>
+    pub down: Option<bloodx.Handler>
+}
+
+@derive(Eq, Show, std.Json)
+pub struct TrackState {
+    pub pads: Vec<bool>
+    pub muted: bool
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum TrackMsg {
+    Toggle { step: u64 },
+    Mute,
+}
+
+impl bloodx.Component<sequencer.TrackState, sequencer.TrackMsg> for sequencer.Track {
+    fn init(p: Self) -> sequencer.TrackState {
+        let beat: [u8] = p.voice.beat()
+        sequencer.TrackState { pads: [c == 'x' for c in beat], muted: false }
+    }
+
+    fn update(p: Self, mut s: sequencer.TrackState, msg: sequencer.TrackMsg) {
+        match msg {
+            .Toggle { step } => if s.pads.get_cloned(step) is .Some(on) { s.pads[step] = !on },
+            .Mute => s.muted = !s.muted,
+        }
+    }
+
+    fn view(p: Self, s: sequencer.TrackState, mut v: bloodx.View<sequencer.TrackMsg>) {
+        let name = p.voice.name()
+        v.el("div", "track") { v =>
+            v.attr("role", "group")
+            v.attr("aria-label", "${name} track")
+            v.attr("data-voice", p.voice.id())
+            v.attr("data-muted", "${s.muted}")
+            v.el("button", "mute") { v =>
+                v.attr("aria-label", "Mute ${name}")
+                v.attr("aria-pressed", "${s.muted}")
+                v.on("click", sequencer.TrackMsg.Mute)
+                v.text(name)
+            }
+            v.el("div", "pads") { v =>
+                v.attr("role", "group")
+                v.attr("aria-label", "${name} steps")
+                for step in 0..s.pads.len() {
+                    v.el("button", "pad") { v =>
+                        v.attr("aria-label", "${name} step ${step + 1}")
+                        v.attr("aria-pressed", "${s.pads[step]}")
+                        v.on("click", sequencer.TrackMsg.Toggle { step })
+                    }
+                }
+            }
+            sequencer.move_button(mut v, "up", "Move ${name} up", "↑", p.up)
+            sequencer.move_button(mut v, "down", "Move ${name} down", "↓", p.down)
+        }
+    }
+}
+
+priv fn move_button(mut v: bloodx.View<sequencer.TrackMsg>, class: str, label: str, glyph: str, handler: Option<bloodx.Handler>) {
+    v.el("button", class) { v =>
+        v.attr("aria-label", label)
+        match handler {
+            .Some(h) => v.on_handler("click", h),
+            .None => v.flag("disabled", true),
+        }
+        v.text(glyph)
+    }
+}

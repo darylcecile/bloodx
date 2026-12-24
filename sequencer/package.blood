@@ -1,0 +1,6 @@
+Package {
+    name: "sequencer"
+    entry: "sequencer.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "bloodx", source: .Path { path: "../bloodx" } }]
+}

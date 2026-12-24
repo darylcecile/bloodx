@@ -1,0 +1,655 @@
+/* BloodX BX-16 — a bone-anodised rhythm computer.
+   Lengths are design pixels of a 1200×700 frame, scaled by --u so the instrument fits any
+   viewport without reflowing. Phones get their own upright layout at the end. */
+
+:root {
+  --u: min(calc(100vw / 1200), calc(100vh / 700));
+
+  --body-hi: #efebe4;
+  --body: #e5e0d6;
+  --body-lo: #d9d3c8;
+  --cap-hi: #f8f6f1;
+  --cap: #eeeae2;
+  --cap-alt-hi: #e9e5dc;
+  --cap-alt: #dfdad0;
+  --ink: #1c1a17;
+  --ink-2: #5b554c;
+  --hair: rgba(28, 26, 23, 0.13);
+  --edge: rgba(28, 26, 23, 0.16);
+  --signal: #e8332c;
+  --glass: #0f0e0d;
+
+  --kick: #e8332c;
+  --snare: #262320;
+  --hat: #f0a81e;
+  --clap: #3561de;
+
+  --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, monospace;
+
+  /* Raised keycap: a lit top edge, a hairline rim and a short, tight cast shadow. */
+  --raised:
+    inset 0 calc(var(--u) * 1) 0 rgba(255, 255, 255, 0.85),
+    0 0 0 calc(var(--u) * 1) var(--edge),
+    0 calc(var(--u) * 2) 0 rgba(28, 26, 23, 0.14),
+    0 calc(var(--u) * 3) calc(var(--u) * 5) rgba(28, 26, 23, 0.08);
+  --pressed:
+    inset 0 calc(var(--u) * 1) calc(var(--u) * 2) rgba(28, 26, 23, 0.18),
+    0 0 0 calc(var(--u) * 1) var(--edge);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(ellipse 80% 70% at 50% 45%, #3b3834 0%, #252321 60%, #1a1917 100%);
+  color: var(--ink);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+#app { display: contents; }
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible {
+  outline: max(2px, calc(var(--u) * 2.5)) solid var(--ink);
+  outline-offset: max(2px, calc(var(--u) * 3));
+}
+
+/* The wordmark is printed on the plate; the heading stays for assistive technology. */
+.brand {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ─── Body ─────────────────────────────────────────────────────────────── */
+
+.machine {
+  position: relative;
+  width: calc(var(--u) * 1160);
+  height: calc(var(--u) * 668);
+  padding: calc(var(--u) * 26) calc(var(--u) * 34) calc(var(--u) * 30);
+  border-radius: calc(var(--u) * 24);
+  display: grid;
+  grid-template-rows: auto auto auto auto 1fr;
+  grid-template-areas: "mast" "steps" "tracks" "add" ".";
+  -webkit-user-select: none;
+  user-select: none;
+  background: linear-gradient(180deg, var(--body-hi) 0%, var(--body) 35%, var(--body-lo) 100%);
+  box-shadow:
+    inset 0 calc(var(--u) * 1) 0 rgba(255, 255, 255, 0.9),
+    inset 0 calc(var(--u) * -2) 0 rgba(28, 26, 23, 0.1),
+    0 0 0 calc(var(--u) * 1) rgba(0, 0, 0, 0.45),
+    0 calc(var(--u) * 18) calc(var(--u) * 40) rgba(0, 0, 0, 0.45);
+}
+
+/* ─── Mast: wordmark and speaker, the display, tempo keys, transport ───── */
+
+.mast {
+  grid-area: mast;
+  position: relative;
+  height: calc(var(--u) * 176);
+  display: grid;
+  grid-template-columns:
+    [brand] calc(var(--u) * 196) calc(var(--u) * 28)
+    [scope] 1fr
+    [bpm] calc(var(--u) * 128) calc(var(--u) * 28)
+    [slower] calc(var(--u) * 56) calc(var(--u) * 10)
+    [faster] calc(var(--u) * 56) calc(var(--u) * 28)
+    [play] calc(var(--u) * 112);
+  grid-template-rows: 100%;
+  align-items: center;
+}
+
+/* Original monoline wordmark (the x in signal red), the model number, and the speaker grille. */
+.mast::before {
+  content: "";
+  grid-column: brand;
+  grid-row: 1;
+  align-self: stretch;
+  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 196 176'><defs><pattern id='g' y='124' width='13' height='13' patternUnits='userSpaceOnUse'><circle cx='6.5' cy='6.5' r='2.1' fill='%233d3833'/></pattern></defs><g transform='translate(0 4)'><g fill='none' stroke='%231c1a17' stroke-width='5'><path d='M2.5 0V35.5M34 0V35.5M128.5 0V35.5'/><circle cx='13.5' cy='22' r='11'/><circle cx='54.5' cy='22' r='11'/><circle cx='86' cy='22' r='11'/><circle cx='117.5' cy='22' r='11'/></g><path fill='%23e8332c' d='M136 8.5H142L160 35.5H154ZM154 8.5H160L142 35.5H136Z'/></g><text x='0' y='62' font-family='SF Mono, ui-monospace, Menlo, monospace' font-size='11' font-weight='500' letter-spacing='1.8' fill='%235b554c'>BX-16</text><rect x='0' y='124' width='156' height='52' fill='url(%23g)'/></svg>") left top / 100% 100% no-repeat;
+}
+
+/* The backlit display: one sheet of dark glass behind the scope and the tempo readout. */
+.mast::after {
+  content: "";
+  grid-column: scope / span 2;
+  grid-row: 1;
+  align-self: stretch;
+  z-index: 0;
+  border-radius: calc(var(--u) * 12);
+  background:
+    radial-gradient(ellipse 60% 80% at 38% 55%, rgba(120, 18, 14, 0.22), transparent 70%),
+    linear-gradient(180deg, #171513, var(--glass) 40%);
+  box-shadow:
+    inset 0 calc(var(--u) * 2) calc(var(--u) * 6) rgba(0, 0, 0, 0.7),
+    inset 0 0 0 calc(var(--u) * 1) rgba(255, 255, 255, 0.05),
+    0 0 0 calc(var(--u) * 5) #2b2825,
+    0 calc(var(--u) * 1) 0 calc(var(--u) * 5) rgba(255, 255, 255, 0.75);
+}
+
+.scope {
+  grid-column: scope;
+  grid-row: 1;
+  position: relative;
+  z-index: 1;
+  align-self: stretch;
+  width: 100%;
+  height: 100%;
+}
+
+.bpm {
+  grid-column: bpm;
+  grid-row: 1;
+  position: relative;
+  z-index: 1;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  padding-bottom: calc(var(--u) * 6);
+  border-left: calc(var(--u) * 1) solid rgba(255, 255, 255, 0.08);
+  font: 300 calc(var(--u) * 54) / 1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: #f4efe6;
+  text-shadow: 0 0 calc(var(--u) * 12) rgba(255, 236, 214, 0.22);
+}
+.bpm::after {
+  content: "BPM";
+  content: "BPM" / "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--u) * 22);
+  text-align: center;
+  font: 600 calc(var(--u) * 10) / 1 var(--sans);
+  letter-spacing: 0.24em;
+  text-indent: 0.24em;
+  color: #938c81;
+  text-shadow: none;
+}
+/* Beat lamp: lights on each quarter note the playhead reaches. */
+.bpm::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(var(--u) * 22);
+  width: calc(var(--u) * 6);
+  height: calc(var(--u) * 6);
+  translate: -50% 0;
+  border-radius: 50%;
+  background: #3a2421;
+}
+.machine:has(.steps > :nth-child(4n + 1).now) .bpm::before {
+  background: #ff4a3f;
+  box-shadow: 0 0 calc(var(--u) * 8) #ff3b30;
+}
+
+/* Tempo keys sit against the readout they change. */
+.slower { grid-column: slower; }
+.faster { grid-column: faster; }
+.slower, .faster {
+  grid-row: 1;
+  position: relative;
+  height: calc(var(--u) * 56);
+  border-radius: calc(var(--u) * 12);
+  font-size: 0;
+  background: linear-gradient(180deg, var(--cap-hi), var(--cap));
+  box-shadow: var(--raised);
+  transition: transform 60ms, box-shadow 60ms;
+}
+.slower::before,
+.faster::before,
+.faster::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--u) * 16);
+  height: calc(var(--u) * 2.5);
+  translate: -50% -50%;
+  border-radius: calc(var(--u) * 1);
+  background: var(--ink);
+}
+.faster::after { width: calc(var(--u) * 2.5); height: calc(var(--u) * 16); }
+.slower:not(:disabled):active,
+.faster:not(:disabled):active { transform: translateY(calc(var(--u) * 1)); box-shadow: var(--pressed); }
+.slower:disabled,
+.faster:disabled { cursor: default; opacity: 0.4; }
+
+/* Transport: the one dark key on the plate. Its label reads Play or Stop, and
+   data-playing switches the key to its running state. */
+.play {
+  grid-column: play;
+  grid-row: 1;
+  position: relative;
+  width: 100%;
+  height: calc(var(--u) * 120);
+  border-radius: calc(var(--u) * 18);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: calc(var(--u) * 18);
+  font: 600 calc(var(--u) * 11) / 1 var(--sans);
+  letter-spacing: 0.24em;
+  text-indent: 0.24em;
+  text-transform: uppercase;
+  color: #c9c2b6;
+  background: linear-gradient(180deg, #34302c, #1d1b19);
+  box-shadow:
+    inset 0 calc(var(--u) * 1) 0 rgba(255, 255, 255, 0.16),
+    0 0 0 calc(var(--u) * 1) rgba(0, 0, 0, 0.55),
+    0 calc(var(--u) * 3) 0 #0d0c0b,
+    0 calc(var(--u) * 5) calc(var(--u) * 10) rgba(28, 26, 23, 0.22);
+  transition: transform 70ms, box-shadow 70ms;
+}
+/* ▶ centred on its centroid rather than its box, so it sits optically in the middle. */
+.play::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(var(--u) * 32);
+  width: calc(var(--u) * 30);
+  height: calc(var(--u) * 34);
+  translate: -33.333% 0;
+  background: #f4efe6;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.play[data-playing="true"] {
+  transform: translateY(calc(var(--u) * 2));
+  box-shadow:
+    inset 0 calc(var(--u) * 1) 0 rgba(255, 255, 255, 0.1),
+    0 0 0 calc(var(--u) * 1) rgba(0, 0, 0, 0.55),
+    0 calc(var(--u) * 1) 0 #0d0c0b,
+    0 calc(var(--u) * 2) calc(var(--u) * 4) rgba(28, 26, 23, 0.2);
+}
+.play[data-playing="true"]::before {
+  top: calc(var(--u) * 36);
+  width: calc(var(--u) * 26);
+  height: calc(var(--u) * 26);
+  translate: -50% 0;
+  border-radius: calc(var(--u) * 3);
+  clip-path: none;
+  background: #ff4a3f;
+  box-shadow: 0 0 calc(var(--u) * 14) rgba(255, 59, 48, 0.75);
+}
+.play:active { transform: translateY(calc(var(--u) * 2)); }
+
+/* ─── Step ruler ────────────────────────────────────────────────────── */
+
+.steps {
+  grid-area: steps;
+  display: flex;
+  column-gap: calc(var(--u) * 6);
+  height: calc(var(--u) * 24);
+  margin-top: calc(var(--u) * 34);
+  padding-left: calc(var(--u) * (140 + 20));
+}
+.steps > * {
+  flex: 0 0 calc(var(--u) * 46);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  font: 500 calc(var(--u) * 11) / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.steps > :nth-child(4n + 1) { color: var(--ink); font-weight: 700; }
+.steps > :nth-child(4n + 1):not(:first-child) { margin-left: calc(var(--u) * 14); }
+.steps > *::after {
+  content: "";
+  width: calc(var(--u) * 5);
+  height: calc(var(--u) * 5);
+  border-radius: 50%;
+  background: rgba(28, 26, 23, 0.16);
+}
+.steps > .now { color: var(--signal); }
+.steps > .now::after { background: var(--signal); box-shadow: 0 0 calc(var(--u) * 6) rgba(232, 51, 44, 0.7); }
+
+/* ─── Tracks ────────────────────────────────────────────────────────── */
+
+.tracks {
+  grid-area: tracks;
+  margin-top: calc(var(--u) * 12);
+  border-bottom: calc(var(--u) * 1) solid var(--hair);
+}
+
+.track {
+  --voice: var(--kick);
+  display: grid;
+  grid-template-columns: calc(var(--u) * 140) 1fr calc(var(--u) * 44);
+  grid-template-rows: 1fr 1fr;
+  column-gap: calc(var(--u) * 20);
+  row-gap: calc(var(--u) * 6);
+  height: calc(var(--u) * 90);
+  padding: calc(var(--u) * 11) 0;
+  border-top: calc(var(--u) * 1) solid var(--hair);
+}
+.track[data-voice="snare"] { --voice: var(--snare); }
+.track[data-voice="hat"] { --voice: var(--hat); }
+.track[data-voice="clap"] { --voice: var(--clap); }
+
+/* Mute key: the voice's colour chip and name; MUTE is its printed function. */
+.mute {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 calc(var(--u) * 14) calc(var(--u) * 14);
+  border-radius: calc(var(--u) * 10);
+  font: 600 calc(var(--u) * 14) / 1 var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--ink);
+  background: linear-gradient(180deg, var(--cap-hi), var(--cap));
+  box-shadow: var(--raised);
+  transition: transform 60ms, box-shadow 60ms;
+}
+.mute::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--u) * 14);
+  top: calc(var(--u) * 14);
+  width: calc(var(--u) * 10);
+  height: calc(var(--u) * 10);
+  border-radius: calc(var(--u) * 2.5);
+  background: var(--voice);
+  box-shadow: inset 0 0 0 calc(var(--u) * 2) var(--voice);
+}
+.mute::after {
+  content: "MUTE";
+  content: "MUTE" / "";
+  position: absolute;
+  right: calc(var(--u) * 14);
+  top: calc(var(--u) * 15);
+  font: 600 calc(var(--u) * 9) / 1 var(--sans);
+  letter-spacing: 0.2em;
+  color: var(--ink-2);
+}
+.track[data-muted="true"] .mute {
+  color: var(--ink-2);
+  background: linear-gradient(180deg, var(--cap-alt), var(--cap-alt-hi));
+  box-shadow: var(--pressed);
+  transform: translateY(calc(var(--u) * 1));
+}
+.track[data-muted="true"] .mute::before { background: transparent; }
+.track[data-muted="true"] .mute::after { color: var(--signal); }
+.mute:active { transform: translateY(calc(var(--u) * 1)); }
+
+/* ─── Pads: sixteen caps in four beat groups, alternating cap tint ───── */
+
+.pads {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  display: flex;
+  column-gap: calc(var(--u) * 6);
+}
+
+.pad {
+  --face: linear-gradient(180deg, var(--cap-hi), var(--cap));
+  position: relative;
+  flex: 0 0 calc(var(--u) * 46);
+  border-radius: calc(var(--u) * 9);
+  font-size: 0;
+  background: var(--face);
+  box-shadow: var(--raised);
+  transition: transform 60ms, box-shadow 60ms;
+}
+.pad:nth-child(8n + 5), .pad:nth-child(8n + 6), .pad:nth-child(8n + 7), .pad:nth-child(8n + 8) {
+  --face: linear-gradient(180deg, var(--cap-alt-hi), var(--cap-alt));
+}
+.pad:nth-child(4n + 1):not(:first-child) { margin-left: calc(var(--u) * 14); }
+
+/* Step lamp at the top of each cap; it lights red as the playhead passes. */
+.pad::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(var(--u) * 8);
+  width: calc(var(--u) * 14);
+  height: calc(var(--u) * 3);
+  translate: -50% 0;
+  border-radius: calc(var(--u) * 2);
+  background: rgba(28, 26, 23, 0.14);
+}
+
+.pad[aria-pressed="true"] {
+  --face:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 40%, rgba(0, 0, 0, 0.1)),
+    var(--voice);
+  box-shadow:
+    inset 0 calc(var(--u) * 1) 0 rgba(255, 255, 255, 0.3),
+    0 0 0 calc(var(--u) * 1) color-mix(in srgb, var(--voice) 70%, #000),
+    0 calc(var(--u) * 2) 0 color-mix(in srgb, var(--voice) 55%, #000),
+    0 calc(var(--u) * 3) calc(var(--u) * 5) rgba(28, 26, 23, 0.1);
+}
+.pad[aria-pressed="true"]::before { background: rgba(0, 0, 0, 0.22); }
+.track[data-voice="snare"] .pad[aria-pressed="true"]::before { background: rgba(255, 255, 255, 0.16); }
+
+.pad.now::before {
+  background: var(--signal);
+  box-shadow: 0 0 calc(var(--u) * 6) rgba(232, 51, 44, 0.8);
+}
+.pad.now[aria-pressed="true"]::before {
+  background: #fff;
+  box-shadow: 0 0 calc(var(--u) * 6) rgba(255, 255, 255, 0.9);
+}
+
+/* A programmed step on a live voice blooms as it sounds. */
+.track[data-muted="false"] .pad.now[aria-pressed="true"] {
+  --face:
+    radial-gradient(ellipse 70% 55% at 50% 42%, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 70%),
+    var(--voice);
+  animation: strike 180ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+@keyframes strike {
+  from {
+    transform: translateY(calc(var(--u) * 1.5));
+    box-shadow:
+      inset 0 0 0 calc(var(--u) * 1) rgba(255, 255, 255, 0.6),
+      0 0 0 calc(var(--u) * 1) color-mix(in srgb, var(--voice) 70%, #000),
+      0 0 calc(var(--u) * 16) color-mix(in srgb, var(--voice) 70%, transparent);
+  }
+}
+
+.track[data-muted="true"] .pad[aria-pressed="true"] {
+  --face: color-mix(in srgb, var(--voice) 28%, var(--cap-alt));
+  box-shadow: var(--raised);
+}
+.track[data-muted="true"] .pad[aria-pressed="true"]::before { background: rgba(28, 26, 23, 0.18); }
+.track[data-muted="true"] .pad.now::before { background: var(--signal); }
+
+.pad:active { transform: translateY(calc(var(--u) * 1)); box-shadow: var(--pressed); }
+
+/* ─── Row order keys ────────────────────────────────────────────────── */
+
+.up, .down {
+  grid-column: 3;
+  position: relative;
+  border-radius: calc(var(--u) * 8);
+  font-size: 0;
+  background: linear-gradient(180deg, var(--cap-hi), var(--cap));
+  box-shadow: var(--raised);
+  transition: transform 60ms, box-shadow 60ms;
+}
+.up { grid-row: 1; }
+.down { grid-row: 2; }
+.up::before, .down::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--u) * 12);
+  height: calc(var(--u) * 7);
+  translate: -50% -50%;
+  background: var(--ink);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.down::before { clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.up:disabled, .down:disabled { cursor: default; opacity: 0.35; }
+.up:not(:disabled):active, .down:not(:disabled):active { transform: translateY(calc(var(--u) * 1)); box-shadow: var(--pressed); }
+
+/* ─── Add track: an open bay the size of a row ──────────────────────── */
+
+.add {
+  grid-area: add;
+  position: relative;
+  height: calc(var(--u) * 78);
+  margin-top: calc(var(--u) * 12);
+  border-radius: calc(var(--u) * 10);
+  display: flex;
+  align-items: center;
+  padding-left: calc(var(--u) * 46);
+  font: 600 calc(var(--u) * 12) / 1 var(--sans);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 calc(var(--u) * 1.5) rgba(28, 26, 23, 0.22);
+  transition: background-color 120ms;
+}
+.add::before,
+.add::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--u) * 18);
+  top: 50%;
+  width: calc(var(--u) * 14);
+  height: calc(var(--u) * 2.5);
+  translate: 0 -50%;
+  border-radius: calc(var(--u) * 1);
+  background: var(--signal);
+}
+.add::after { left: calc(var(--u) * 23.75); width: calc(var(--u) * 2.5); height: calc(var(--u) * 14); }
+.add:not(:disabled):hover { background: rgba(255, 255, 255, 0.38); }
+
+/* Once every voice is loaded there is nothing left to add, so the bay goes and the fourth
+   row takes its place. audio.js hands keyboard focus on to the new row's mute key. */
+.add:disabled { display: none; }
+
+/* ─── Phone: the plate stands upright and the pads fold into two bars ─ */
+
+@media (orientation: portrait) and (max-width: 720px) {
+  :root { --u: min(calc(100vw / 400), 1.25px); }
+
+  html, body { height: auto; }
+  body {
+    display: block;
+    min-height: 100vh;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .machine {
+    width: calc(var(--u) * 384);
+    height: auto;
+    margin: calc(var(--u) * 8) auto;
+    padding: calc(var(--u) * 18) calc(var(--u) * 16) calc(var(--u) * 18);
+    border-radius: calc(var(--u) * 20);
+    grid-template-rows: auto;
+    grid-template-areas: "mast" "tracks" "add";
+  }
+
+  .mast {
+    height: auto;
+    grid-template-columns: calc(var(--u) * 60) calc(var(--u) * 60) 1fr calc(var(--u) * 96);
+    grid-template-rows: calc(var(--u) * 44) calc(var(--u) * 132) calc(var(--u) * 64);
+    column-gap: calc(var(--u) * 10);
+    row-gap: calc(var(--u) * 18);
+  }
+  .mast::before {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    background-size: auto calc(var(--u) * 168);
+    background-position: left top;
+  }
+  .mast::after { grid-column: 1 / -1; grid-row: 2; }
+  .scope { grid-column: 1 / 4; grid-row: 2; }
+  .bpm { grid-column: 4; grid-row: 2; font-size: calc(var(--u) * 44); }
+  .slower { grid-column: 1; grid-row: 3; height: 100%; }
+  .faster { grid-column: 2; grid-row: 3; height: 100%; }
+  .play {
+    grid-column: 3 / -1;
+    grid-row: 3;
+    height: 100%;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 0 0 0 calc(var(--u) * 64);
+    font-size: calc(var(--u) * 12);
+    border-radius: calc(var(--u) * 14);
+  }
+  .play::before {
+    left: calc(var(--u) * 24);
+    top: 50%;
+    width: calc(var(--u) * 18);
+    height: calc(var(--u) * 20);
+    translate: 0 -50%;
+  }
+  .play[data-playing="true"]::before {
+    top: 50%;
+    width: calc(var(--u) * 16);
+    height: calc(var(--u) * 16);
+    translate: 0 -50%;
+  }
+
+  .steps { display: none; }
+
+  .tracks { margin-top: calc(var(--u) * 18); }
+  .track {
+    grid-template-columns: 1fr calc(var(--u) * 52) calc(var(--u) * 52);
+    grid-template-rows: calc(var(--u) * 46) auto;
+    column-gap: calc(var(--u) * 8);
+    row-gap: calc(var(--u) * 10);
+    height: auto;
+    padding: calc(var(--u) * 12) 0;
+  }
+  .mute { grid-row: 1; align-items: center; padding: 0 0 0 calc(var(--u) * 34); }
+  .mute::before { top: 50%; translate: 0 -50%; }
+  .mute::after { top: 50%; translate: 0 -50%; }
+  .up { grid-column: 2; grid-row: 1; }
+  .down { grid-column: 3; grid-row: 1; }
+  .pads {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr) calc(var(--u) * 4) repeat(4, 1fr);
+    gap: calc(var(--u) * 8) calc(var(--u) * 5);
+  }
+  .pad { height: calc(var(--u) * 48); }
+  .pad:nth-child(4n + 1):not(:first-child) { margin-left: 0; }
+  .pad:nth-child(8n + 5) { grid-column: 6; }
+
+  .add { height: calc(var(--u) * 56); margin-top: calc(var(--u) * 14); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
