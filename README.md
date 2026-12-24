@@ -117,7 +117,7 @@ test "a click adds one" {
 
 ## Build and test
 
-You need Blood 0.0.21 on `PATH` and Python 3. Everything runs offline:
+You need Blood 0.0.21 on `PATH` and Python 3. Run `blood pkg fetch` once with network access to cache `verify`, the test-only dependency pinned in `package.lock`. After that, you can work offline:
 
 ```sh
 export BLOOD_OFFLINE=1
@@ -125,6 +125,10 @@ blood test
 blood check
 blood lint
 ```
+
+`sequencer/machine_tests.blood` uses `verify` to explore every track order before and after adding Clap, with Kick's second pad and mute each on or off. It requires `Proved` and replays every modeled transition against real BloodX frames, checking row keys, order, second pads and mutes. This covers that finite model, not every pattern or the browser DOM.
+
+The tempo function uses `requires` and `ensures` to check the 60–200 BPM range at runtime. A native test uses a scoped task and a channel mailbox to deliver a pad click captured before a move. The browser stays single-threaded.
 
 The browser build uses Clang and the linker from [WASI SDK 35](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-35). Replace the sample paths with the installed paths.
 

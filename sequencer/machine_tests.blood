@@ -93,3 +93,160 @@ test "transport toggles between play and stop and steps the tempo" {
     let f = sequencer.press(f, "faster")?
     assert f.text(f.all("bpm")[0]) == "125"
 }
+
+test "tempo stops at both limits, even for delayed clicks or invalid saved BPM" {
+    let f = sequencer.start()?
+    for (bpm, button, limit) in [
+        (65u64, "slower", "60"), (195, "faster", "200"),
+        (61, "slower", "60"), (199, "faster", "200"),
+        (0, "slower", "60"), (std.u64.MAX, "faster", "200"),
+    ] {
+        f.state.insert("", std.json.encode(sequencer.MachineState { playing: false, bpm, voices: [.Kick] }))
+        let edge = sequencer.press(f, button)?
+        assert edge.text(edge.all("bpm")[0]) == limit
+        assert edge.attr(edge.all(button)[0], "disabled") == .Some("")
+        let again = sequencer.press(edge, button)?
+        assert again.text(again.all("bpm")[0]) == limit
+    }
+}
+
+test "a sequencer actor delivers a queued pad click to the track that moved" {
+    let f = sequencer.start()?
+    let kick = sequencer.row(f, "kick")?
+    let pad = f.under(kick, "pad")[1]
+    let down = f.under(kick, "down")[0]
+
+    // Fill and close before forking so even an inline owner can drain the mailbox.
+    let inbox = std.sync.Channel.new<bloodx.Handler>(2)
+    defer std.sync.Channel.release(move inbox)
+    assert inbox.try_send(f.nodes[down].on[0].handler.clone()).is_ok()
+    assert inbox.try_send(f.nodes[pad].on[0].handler.clone()).is_ok()
+    inbox.close()
+
+    let frames = provide { std.tasks.PoolTasks } {
+        scope {
+            let owner = fork {
+                let state = f.state.clone()
+                let frames: Vec<bloodx.Frame> = []
+                while (try inbox.recv()).ok() is .Some(event) {
+                    let request = bloodx.Request { state: move state, event: .Some(event) }
+                    let next = bloodx.render<sequencer.Machine, sequencer.MachineState, sequencer.MachineMsg>(sequencer.Machine {}, request)?
+                    state = next.state.clone()
+                    frames.push(move next)
+                }
+                frames
+            }
+            std.tasks.Task.join(move owner)?
+        }
+    }
+    assert frames.len() == 2
+    assert sequencer.order(frames[0]) == "snare kick hat"
+    assert sequencer.pattern(frames[0], "kick")? == "x...x...x...x..."
+    assert sequencer.pattern(frames[1], "kick")? == "xx..x...x...x..."
+    assert sequencer.pattern(frames[1], "snare")? == "....x.......x..."
+}
+
+/// The second pad starts off on every track. Only Kick is edited; observe every
+/// row so a click that leaks to a neighbour also fails conformance.
+@derive(Eq, Hash)
+priv struct ModelRow {
+    key: str
+    pad: bool = false
+    muted: bool = false
+}
+
+@derive(Copy, Show)
+priv enum Edit {
+    Pad(u64),
+    Mute(u64),
+    Move { from: u64, to: u64 },
+    Add,
+}
+
+@derive(Copy)
+priv struct Tracks {}
+
+impl verify.Named<Edit> for Tracks {
+    fn action_name(_m: Self, a: Edit) -> str { "$a" }
+}
+
+impl verify.Model<Vec<ModelRow>, Edit> for Tracks {
+    fn init(_m: Self, mut out: Vec<Vec<ModelRow>>) {
+        out.push([ModelRow { key: "kick" }, ModelRow { key: "snare" }, ModelRow { key: "hat" }])
+    }
+
+    fn actions(_m: Self, rows: Vec<ModelRow>, mut out: Vec<Edit>) {
+        for i in 0..rows.len() {
+            if rows[i].key == "kick" {
+                out.push(.Pad(i))
+                out.push(.Mute(i))
+            }
+            if i > 0 { out.push(.Move { from: i, to: i - 1 }) }
+            if i + 1 < rows.len() { out.push(.Move { from: i, to: i + 1 }) }
+        }
+        if rows.len() == 3 { out.push(.Add) }
+    }
+
+    fn step(_m: Self, rows: Vec<ModelRow>, a: Edit) -> Option<Vec<ModelRow>> {
+        let next = rows.clone()
+        match a {
+            .Pad(i) => next[i].pad = !rows[i].pad,
+            .Mute(i) => next[i].muted = !rows[i].muted,
+            .Move { from, to } => next.swap(from, to),
+            .Add => next.push(ModelRow { key: "clap" }),
+        }
+        .Some(next)
+    }
+}
+
+priv struct Rendered {
+    initial: bloodx.Frame
+    frame: bloodx.Frame
+}
+
+impl verify.Sut<Vec<ModelRow>, Edit> for Rendered {
+    fn reset(mut sut: Self) { sut.frame = sut.initial.clone() }
+
+    fn apply(mut sut: Self, a: Edit) fails { verify.Refused } {
+        sut.frame = try {
+            match a {
+                .Pad(_) => sequencer.click(sut.frame, "kick", "pad", 1)?,
+                .Mute(_) => sequencer.click(sut.frame, "kick", "mute", 0)?,
+                .Move { from, to } => {
+                    let row = sut.frame.all("track").get(from)?
+                    let button = if from < to { "down" } else { "up" }
+                    sequencer.click(sut.frame, sut.frame.nodes[row].key, button, 0)?
+                }
+                .Add => sequencer.press(sut.frame, "add")?,
+            }
+        } catch { _ => fail verify.Refused {} }
+    }
+
+    fn observe(sut: Self) -> Vec<ModelRow> {
+        let rows: Vec<ModelRow> = []
+        for i in sut.frame.all("track") {
+            let .Some(key) = sut.frame.attr(i, "data-voice") else { return [] }
+            if sut.frame.nodes[i].key != key { return [] }
+            let .Some(step) = sut.frame.under(i, "pad").get_cloned(1) else { return [] }
+            let .Some(pad) = sut.frame.attr(step, "aria-pressed") else { return [] }
+            let .Some(muted) = sut.frame.attr(i, "data-muted") else { return [] }
+            rows.push(ModelRow { key, pad: pad == "true", muted: muted == "true" })
+        }
+        rows
+    }
+}
+
+test "rendered tracks conform to every move, Clap addition and Kick edit in the model" {
+    let spec = verify.spec<Tracks, Vec<ModelRow>, Edit>(Tracks {})
+    let space = spec.explore(.{ name: "keyed tracks", deadlock: true })
+    // Six orders before Add and 24 after, each with four pad/mute combinations.
+    assert space.states_len() == 120
+    assert space.generated_edges() == 936
+    let initial = sequencer.start()?
+    let sut = Rendered { frame: initial.clone(), initial }
+    let proof = spec.try_conform(space, mut sut, .{ name: "keyed tracks" })
+    if proof is .Violated { detail, witness: .Edge { steps, .. }, .. } {
+        std.test.fail_msg("$detail after $steps")
+    }
+    proof.assert_proved()
+}

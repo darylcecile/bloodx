@@ -61,8 +61,10 @@ impl bloodx.Component<sequencer.MachineState, sequencer.MachineMsg> for sequence
     fn update(p: Self, mut s: sequencer.MachineState, msg: sequencer.MachineMsg) {
         match msg {
             .Play => s.playing = !s.playing,
-            .Slower => if s.bpm > sequencer.MIN_BPM { s.bpm = s.bpm - sequencer.BPM_STEP },
-            .Faster => if s.bpm < sequencer.MAX_BPM { s.bpm = s.bpm + sequencer.BPM_STEP },
+            .Slower | .Faster => {
+                let bpm = std.num.clamp(s.bpm, sequencer.MIN_BPM, sequencer.MAX_BPM)
+                s.bpm = sequencer.step_tempo(bpm, msg is .Faster)
+            }
             .Add => if sequencer.next_voice(s.voices) is .Some(voice) { s.voices.push(voice) },
             .Move { voice, to } => {
                 if (try s.voices.index_of(voice)).ok() is .Some(from) && to < s.voices.len() { s.voices.swap(from, to) }
@@ -114,6 +116,14 @@ impl bloodx.Component<sequencer.MachineState, sequencer.MachineMsg> for sequence
             }
         }
     }
+}
+
+priv fn step_tempo(bpm: u64, faster: bool) -> u64
+    requires bpm >= sequencer.MIN_BPM && bpm <= sequencer.MAX_BPM
+    ensures { next => next >= sequencer.MIN_BPM && next <= sequencer.MAX_BPM }
+{
+    if faster { std.num.min(bpm + sequencer.BPM_STEP, sequencer.MAX_BPM) }
+    else { std.num.max(bpm - sequencer.BPM_STEP, sequencer.MIN_BPM) }
 }
 
 /// The first voice without a track, or `.None` when every voice has one.
