@@ -1,0 +1,172 @@
+/// The view builder. A component's `view` writes elements, text, attributes and typed event
+/// bindings into a `View<M>`, where `M` is that component's message type. The result is a flat
+/// list of `Node`s that the browser runtime reconciles against the live DOM.
+namespace bloodx
+
+/// One HTML attribute. Boolean attributes such as `disabled` use an empty `value`.
+@derive(Eq, Show, std.Json)
+pub struct Attr {
+    pub name: str
+    pub value: str
+}
+
+/// A message bound to a component instance. The browser sends it back unchanged when the
+/// event fires, and `bloodx.render` delivers `msg` to the component mounted at `path`.
+/// Components can pass handlers down as props, like callback props in Preact.
+@derive(Eq, Show, std.Json)
+pub struct Handler {
+    pub path: str
+    pub msg: str
+}
+
+/// A DOM event name, such as `click`, bound to a handler.
+@derive(Eq, Show, std.Json)
+pub struct Bind {
+    pub event: str
+    pub handler: bloodx.Handler
+}
+
+/// An element, or a text node when `tag` is empty. `parent` indexes the frame's node list and is
+/// `-1` for nodes at the top level. A non-empty `key` identifies an element among its siblings,
+/// so the runtime moves the same DOM element when the order changes.
+@derive(Eq, Show, std.Json)
+pub struct Node {
+    pub parent: i64
+    pub tag: str
+    pub key: str
+    pub text: str
+    pub attrs: Vec<bloodx.Attr>
+    pub on: Vec<bloodx.Bind>
+}
+
+/// The untyped document shared by every component during one render.
+@derive(Default)
+priv struct Doc {
+    nodes: Vec<bloodx.Node> = []
+    open: Vec<u64> = []
+    saved: Map<str, str> = Map.new()
+    state: Map<str, str> = Map.new()
+    event: Option<bloodx.Handler> = .None
+    problem: Option<bloodx.Error> = .None
+}
+
+/// The writer handed to a component's `view`. `M` is that component's message type, so
+/// `v.on(event, msg)` only accepts messages the component can handle.
+pub struct View<M> {
+    priv doc: bloodx.Doc
+    priv path: str
+}
+
+/// Opens a `tag` element with a `class` (`""` for none), runs `body` to fill it, then closes it.
+/// `attr`, `flag`, `key` and `on` inside `body` apply to this element.
+pub fn View.el<M>(mut v: bloodx.View<M>, tag: str, class: str, body: |mut bloodx.View<M>| -> ()) {
+    let index = v.doc.nodes.len()
+    let attrs: Vec<bloodx.Attr> = if class == "" { [] } else { [bloodx.Attr { name: "class", value: class.clone() }] }
+    v.doc.nodes.push(bloodx.Node { parent: bloodx.top(v.doc), tag: tag.clone(), key: "", text: "", attrs: move attrs, on: [] })
+    v.doc.open.push(index)
+    body(mut v)
+    let _ = v.doc.open.try_pop()
+}
+
+/// Adds a text node to the open element.
+pub fn View.text<M>(mut v: bloodx.View<M>, text: str) {
+    v.doc.nodes.push(bloodx.Node { parent: bloodx.top(v.doc), tag: "", key: "", text: text.clone(), attrs: [], on: [] })
+}
+
+/// Sets an attribute on the open element.
+pub fn View.attr<M>(mut v: bloodx.View<M>, name: str, value: str) {
+    let at = bloodx.open_element(v.doc)
+    v.doc.nodes[at].attrs.push(bloodx.Attr { name: name.clone(), value: value.clone() })
+}
+
+/// Adds the boolean attribute `name`, such as `disabled`, when `on` is true.
+pub fn View.flag<M>(mut v: bloodx.View<M>, name: str, on: bool) {
+    if on { v.attr(name, "") }
+}
+
+/// Gives the open element a key that is unique among its siblings.
+pub fn View.key<M>(mut v: bloodx.View<M>, key: str) {
+    let at = bloodx.open_element(v.doc)
+    v.doc.nodes[at].key = key.clone()
+}
+
+/// Sends `msg` to this component when `event` fires on the open element.
+pub fn View.on<M: std.Json>(mut v: bloodx.View<M>, event: str, msg: M) {
+    let handler = v.handler(msg)
+    v.on_handler(event, handler)
+}
+
+/// Runs a handler, usually one passed down in props, when `event` fires on the open element.
+pub fn View.on_handler<M>(mut v: bloodx.View<M>, event: str, handler: bloodx.Handler) {
+    let at = bloodx.open_element(v.doc)
+    v.doc.nodes[at].on.push(bloodx.Bind { event: event.clone(), handler: handler.clone() })
+}
+
+/// Binds `msg` to this component so a child can trigger it through `on_handler`.
+pub fn View.handler<M: std.Json>(v: bloodx.View<M>, msg: M) -> bloodx.Handler {
+    bloodx.Handler { path: v.path.clone(), msg: std.json.encode(msg) }
+}
+
+/// Mounts a child component as the next sibling in the open element. `key` must be unique among
+/// the open component's children, or `render` fails `DuplicateKey`. Any text works as a key; it
+/// becomes the key of the child's first element.
+pub fn View.mount<M, C: bloodx.Component<S, CM>, S: std.Json, CM: std.Json>(mut v: bloodx.View<M>, key: str, props: C) {
+    bloodx.mount_at(mut v.doc, "${v.path}/${bloodx.escape(key)}", key, props)
+}
+
+/// Renders `root` for one request: delivers the event to the instance it names, then declares
+/// every mounted instance's view. State of instances that are no longer mounted is dropped, and
+/// so is an event whose instance is gone. Fails on the first saved state or event that does not
+/// decode, or on a key mounted twice, instead of rendering a frame that is partly wrong.
+pub fn render<C: bloodx.Component<S, M>, S: std.Json, M: std.Json>(root: C, request: bloodx.Request) -> bloodx.Frame fails { bloodx.Error } {
+    let doc = bloodx.Doc { saved: request.state.clone(), event: request.event.clone() }
+    bloodx.mount_at(mut doc, "", "", root)
+    if std.mem.take(mut doc.problem) is .Some(problem) { fail problem }
+    bloodx.Frame { nodes: move doc.nodes, state: move doc.state }
+}
+
+priv fn mount_at<C: bloodx.Component<S, M>, S: std.Json, M: std.Json>(mut doc: bloodx.Doc, path: str, key: str, props: C) {
+    if doc.problem is .Some(_) { return }
+    if doc.state.contains(path) {
+        doc.problem = .Some(bloodx.Error.DuplicateKey { path: path.clone() })
+        return
+    }
+    let state: S = match doc.saved.get_view(path) {
+        .Some(saved) => std.json.decode<S>(saved) catch {
+            std.json.Bad { .. } => {
+                doc.problem = .Some(bloodx.Error.BadState { path: path.clone() })
+                return
+            }
+        },
+        .None => props.init(),
+    }
+    if doc.event is .Some(event) && event.path == path {
+        let msg = std.json.decode<M>(event.msg) catch {
+            std.json.Bad { .. } => {
+                doc.problem = .Some(bloodx.Error.BadEvent { path: path.clone() })
+                return
+            }
+        }
+        props.update(mut state, msg)
+    }
+    let first = doc.nodes.len()
+    let child = bloodx.View<M> { doc: std.mem.take(mut doc), path: path.clone() }
+    props.view(state, mut child)
+    doc = move child.doc
+    if first < doc.nodes.len() && doc.nodes[first].key == "" { doc.nodes[first].key = key.clone() }
+    doc.state.insert(path.clone(), std.json.encode(state))
+}
+
+/// A key as one path segment: `%` and `/` are escaped, so `a/b` cannot name a child of `a`.
+priv fn escape(key: str) -> str {
+    std.text.replace(std.text.replace(key, "%", "%25"), "/", "%2F")
+}
+
+priv fn top(doc: bloodx.Doc) -> i64 {
+    if doc.open.is_empty() { -1 } else { bloodx.open_element(doc).to_i64() }
+}
+
+/// The element whose body is running. Calling an attribute setter outside `el` is a bug and traps.
+priv fn open_element(doc: bloodx.Doc) -> u64 {
+    doc.open[doc.open.len() - 1]
+}

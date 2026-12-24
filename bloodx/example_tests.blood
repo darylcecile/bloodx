@@ -1,0 +1,153 @@
+/// BloodX outside the drum machine: a list of counters. Each counter keeps its own count, the
+/// list can be reversed, and a counter removes itself through a handler its parent passed down.
+namespace bloodx
+
+@derive(Copy)
+priv struct Tally {}
+
+@derive(Eq, Show, std.Json)
+priv struct TallyState {
+    names: Vec<str>
+}
+
+@derive(Eq, Show, std.Json)
+priv enum TallyMsg {
+    Reverse,
+    Remove { name: str },
+}
+
+priv struct Counter {
+    name: str
+    remove: bloodx.Handler
+}
+
+/// The outer `Nest` mounts an inner `Nest` at `a`, which mounts a counter at `b`, beside a
+/// counter whose own key is `a/b`.
+@derive(Copy)
+priv struct Nest {
+    inner: bool
+}
+
+@derive(Copy, Eq, Show, std.Json)
+priv enum CounterMsg {
+    Add,
+}
+
+impl bloodx.Component<bloodx.TallyState, bloodx.TallyMsg> for bloodx.Tally {
+    fn init(p: Self) -> bloodx.TallyState { bloodx.TallyState { names: ["a", "b", "c"] } }
+
+    fn update(p: Self, mut s: bloodx.TallyState, msg: bloodx.TallyMsg) {
+        match msg {
+            .Reverse => s.names = [s.names[s.names.len() - 1 - i].clone() for i in 0..s.names.len()],
+            .Remove { name } => s.names = [n.clone() for n in s.names if n != name],
+        }
+    }
+
+    fn view(p: Self, s: bloodx.TallyState, mut v: bloodx.View<bloodx.TallyMsg>) {
+        v.el("ul", "tally") { v =>
+            for name in s.names {
+                v.mount(name, bloodx.Counter { name: name.clone(), remove: v.handler(bloodx.TallyMsg.Remove { name: name.clone() }) })
+            }
+        }
+        v.el("button", "reverse") { v =>
+            v.on("click", bloodx.TallyMsg.Reverse)
+            v.text("Reverse")
+        }
+    }
+}
+
+impl bloodx.Component<u64, bloodx.CounterMsg> for bloodx.Counter {
+    fn init(p: Self) -> u64 { 0 }
+
+    fn update(p: Self, mut count: u64, msg: bloodx.CounterMsg) {
+        match msg { .Add => count = count + 1 }
+    }
+
+    fn view(p: Self, count: u64, mut v: bloodx.View<bloodx.CounterMsg>) {
+        v.el("li", "counter") { v =>
+            v.el("button", "add") { v =>
+                v.on("click", bloodx.CounterMsg.Add)
+                v.text("${p.name}=${count}")
+            }
+            v.el("button", "remove") { v =>
+                v.on_handler("click", p.remove)
+                v.text("×")
+            }
+        }
+    }
+}
+
+impl bloodx.Component<u64, bloodx.CounterMsg> for bloodx.Nest {
+    fn init(p: Self) -> u64 { 0 }
+
+    fn update(p: Self, mut count: u64, msg: bloodx.CounterMsg) {}
+
+    fn view(p: Self, count: u64, mut v: bloodx.View<bloodx.CounterMsg>) {
+        v.el("div", "nest") { v =>
+            if p.inner {
+                v.mount("b", bloodx.Counter { name: "b", remove: v.handler(bloodx.CounterMsg.Add) })
+            } else {
+                v.mount("a", bloodx.Nest { inner: true })
+                v.mount("a/b", bloodx.Counter { name: "a/b", remove: v.handler(bloodx.CounterMsg.Add) })
+            }
+        }
+    }
+}
+
+priv fn counters(f: bloodx.Frame) -> str {
+    std.text.join([f.text(i) for i in f.all("add")], " ")
+}
+
+/// The failure rendering the tally for `request` raises, if any.
+priv fn refusal(request: bloodx.Request) -> Option<bloodx.Error> {
+    (try bloodx.render<bloodx.Tally, bloodx.TallyState, bloodx.TallyMsg>(bloodx.Tally {}, request)).err()
+}
+
+priv fn add(f: bloodx.Frame, nth: u64) -> bloodx.Frame fails { std.NotFound, bloodx.Error } {
+    bloodx.fire(bloodx.Tally {}, f, f.all("add")[nth], "click")?
+}
+
+test "each counter keeps its own count" {
+    let f = bloodx.render(bloodx.Tally {}, bloodx.Request {})?
+    let f = bloodx.add(bloodx.add(bloodx.add(f, 0)?, 0)?, 2)?
+    assert bloodx.counters(f) == "a=2 b=0 c=1"
+}
+
+test "a counter keeps its count, key and events when its siblings are reordered" {
+    let f = bloodx.add(bloodx.render(bloodx.Tally {}, bloodx.Request {})?, 0)?
+    let f = bloodx.fire(bloodx.Tally {}, f, f.all("reverse")[0], "click")?
+    assert bloodx.counters(f) == "c=0 b=0 a=1"
+    assert f.nodes[f.all("counter")[2]].key == "a"
+    let f = bloodx.add(f, 2)?
+    assert bloodx.counters(f) == "c=0 b=0 a=2"
+}
+
+test "a child runs its parent's handler and its state leaves with it" {
+    let f = bloodx.add(bloodx.render(bloodx.Tally {}, bloodx.Request {})?, 1)?
+    let f = bloodx.fire(bloodx.Tally {}, f, f.all("remove")[1], "click")?
+    assert bloodx.counters(f) == "a=0 c=0"
+    assert !f.state.contains("/b")
+}
+
+test "a key mounted twice fails the render instead of sharing state" {
+    let saved: Map<str, str> = Map.new()
+    saved.insert("", std.json.encode(bloodx.TallyState { names: ["a", "c", "a"] }))
+    assert bloodx.refusal(bloodx.Request { state: saved }) == .Some(bloodx.Error.DuplicateKey { path: "/a" })
+}
+
+test "saved state or an event that does not decode fails the render" {
+    let saved: Map<str, str> = Map.new()
+    saved.insert("/b", "\"x\"")
+    assert bloodx.refusal(bloodx.Request { state: saved }) == .Some(bloodx.Error.BadState { path: "/b" })
+    let event = bloodx.Handler { path: "/b", msg: "\"Nope\"" }
+    assert bloodx.refusal(bloodx.Request { event: .Some(event) }) == .Some(bloodx.Error.BadEvent { path: "/b" })
+    let gone = bloodx.Handler { path: "/z", msg: "\"Nope\"" }
+    assert bloodx.counters(bloodx.render(bloodx.Tally {}, bloodx.Request { event: .Some(gone) })?) == "a=0 b=0 c=0"
+}
+
+test "a key containing a slash keeps its own state apart from a nested child" {
+    let f = bloodx.render(bloodx.Nest { inner: false }, bloodx.Request {})?
+    let f = bloodx.fire(bloodx.Nest { inner: false }, f, f.all("add")[1], "click")?
+    assert bloodx.counters(f) == "b=0 a/b=1"
+    assert f.nodes[f.all("counter")[1]].key == "a/b"
+}
